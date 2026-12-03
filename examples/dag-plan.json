@@ -1,0 +1,25 @@
+{
+  "task": "为一个命令行待办工具写 README：一段概述、三条特性、一个使用示例",
+  "nodes": [
+    {
+      "id": "A",
+      "model": "example-provider/example-flash",
+      "prompt": "写这段概述：…",
+      "kind": "text"
+    },
+    {
+      "id": "B",
+      "model": "example-provider/example-flash",
+      "prompt": "写三条特性，每条一句话：…",
+      "kind": "text",
+      "deps": ["A"]
+    },
+    {
+      "id": "C",
+      "model": "example-provider/example-pro",
+      "prompt": "写一个使用示例（含命令行输出片段）：…",
+      "kind": "text",
+      "deps": ["A", "B"]
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-dag-fanout
+      name: dsh-dag-fanout

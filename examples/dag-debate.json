@@ -1,0 +1,7 @@
+{
+  "idea": "要不要把日志系统从自研队列迁移到 Kafka？",
+  "debaters": 3,
+  "hint": "面向个人开发者，权衡运维成本",
+  "rounds": 2,
+  "concurrency": 4
+}

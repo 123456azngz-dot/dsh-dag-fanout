@@ -1,0 +1,24 @@
+# dependencies
+node_modules/
+
+# runtime artifacts (pool cache, plans, jobs)
+pool.json
+plans/
+jobs/
+*.log
+
+# test temp dirs
+.tmp/
+tmp/
+
+# editor / OS noise
+.DS_Store
+*.swp
+*.bak
+~*
+
+# secrets — never commit real credentials
+.credentials.yaml
+*.pem
+.env
+.env.local

@@ -1,0 +1,41 @@
+{
+  "name": "dsh-dag-fanout",
+  "version": "0.1.0",
+  "private": true,
+  "description": "多模型协作编排插件：dag_plan / dag_run / dag_status / dag_debate / dag_work + 只读面板",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "multi-model",
+    "orchestration",
+    "debate",
+    "dag"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "^0.2.2-rc.1"
+  },
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js"
+  },
+  "scripts": {
+    "test": "for f in tests/*.test.mjs; do node --test-timeout=10000 \"$f\" || exit 1; done"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-chat"
+      ]
+    }
+  }
+}

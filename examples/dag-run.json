@@ -1,0 +1,6 @@
+{
+  "task": "为一个命令行待办工具写 README：一段概述、三条特性、一个使用示例",
+  "maxNodes": 3,
+  "hint": "输出 markdown，特性要有可验证的例子",
+  "refreshPool": false
+}

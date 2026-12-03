@@ -1,0 +1,7 @@
+{
+  "task": "为一个命令行待办工具补齐 lib/slugify.js 与 test/slugify.test.js 两个文件",
+  "root": "/path/to/your/project",
+  "maxSubtasks": 2,
+  "maxTotalTokens": 120000,
+  "concurrency": 2
+}
