@@ -19,7 +19,7 @@ import {
 } from '../lib/allowlist.js';
 import { normalizeRelativePath, resolveInSandbox, realpathInsideSandbox } from '../lib/fsutil.js';
 import { normalizeChecks, normalizeWorkPlan, parsePlanJsonStrict } from '../lib/work.js';
-import { localRunChecks } from '../lib/checks.js';
+import { localRunChecks, validateSchemaLite } from '../lib/checks.js';
 
 async function tmp(prefix) {
   return mkdtemp(join(tmpdir(), prefix));
@@ -291,5 +291,58 @@ test('localRunChecks：cmd_exitcode 读沙箱内的绝对路径正常通过', as
     const res = await localRunChecks({ checks: [{ kind: 'cmd_exitcode', command: ['cat', join(root, 'a.txt')] }] }, root);
     assert.equal(res.passed, true, JSON.stringify(res.results));
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+/* ------------------------------ json_schema 校验（任务3） ------------------------------ */
+
+test('localRunChecks：json_schema 通过路——value 满足 schema 判 passed（dsh-tools 在场用真实现）', async () => {
+  const root = await tmp('dsh-js-');
+  try {
+    await writeFile(join(root, 'data.json'), JSON.stringify({ name: 'x', count: 2 }), 'utf8');
+    const res = await localRunChecks({ checks: [{
+      kind: 'json_schema', path: 'data.json',
+      schema: { type: 'object', required: ['name', 'count'], properties: { name: { type: 'string' }, count: { type: 'integer' } } },
+    }] }, root);
+    assert.equal(res.passed, true, JSON.stringify(res.results));
+    assert.ok(/schema ok/.test(res.results[0].detail), res.results[0].detail);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('localRunChecks：json_schema 失败路——缺 required 键判 failed', async () => {
+  const root = await tmp('dsh-js-');
+  try {
+    await writeFile(join(root, 'data.json'), JSON.stringify({ name: 'x' }), 'utf8');
+    const res = await localRunChecks({ checks: [{
+      kind: 'json_schema', path: 'data.json',
+      schema: { type: 'object', required: ['name', 'count'] },
+    }] }, root);
+    assert.equal(res.passed, false);
+    assert.equal(res.unmet, 1);
+    assert.ok(/schema 不符|count/.test(String(res.results[0].detail)), res.results[0].detail);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('localRunChecks：json_schema 缺 schema 参数判 failed', async () => {
+  const root = await tmp('dsh-js-');
+  try {
+    await writeFile(join(root, 'data.json'), JSON.stringify({ name: 'x' }), 'utf8');
+    const res = await localRunChecks({ checks: [{ kind: 'json_schema', path: 'data.json' }] }, root);
+    assert.equal(res.passed, false);
+    assert.ok(/缺少 schema/.test(String(res.results[0].detail)), res.results[0].detail);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('validateSchemaLite：内置兜底与 dsh-tools 行为对齐（type/required/enum/边界）', () => {
+  // 干净 clone 无 dsh-tools 时 localRunChecks 走的就是这兜底；这里直接断言其口径。
+  assert.deepEqual(validateSchemaLite({ type: 'object', required: ['a'] }, {}, 'value'), ['"value" must have required property "a"']);
+  assert.deepEqual(validateSchemaLite({ type: 'string' }, 123, 'v'), ['"v" must be of type string']);
+  assert.deepEqual(validateSchemaLite({ enum: ['x', 'y'] }, 'z', 'v'), ['"v" must be one of ["x","y"]']);
+  assert.deepEqual(validateSchemaLite({ type: 'integer' }, 1.5, 'v'), ['"v" must be of type integer']);
+  assert.deepEqual(validateSchemaLite({ type: 'array', items: { type: 'number' } }, [1, 'a'], 'v')[0], '"v[1]" must be of type number');
+  assert.deepEqual(validateSchemaLite({ type: 'object', properties: { a: { type: 'string' } } }, { a: 'ok' }, 'v'), []);
+  assert.deepEqual(validateSchemaLite({ type: 'string', minLength: 3 }, 'ab', 'v'), ['"v" must have length >= 3']);
+  assert.deepEqual(validateSchemaLite({ type: 'number', minimum: 5 }, 3, 'v'), ['"v" must be >= 5']);
+  assert.deepEqual(validateSchemaLite({ type: 'string' }, 42, 'v').length, 1);
 });
 
