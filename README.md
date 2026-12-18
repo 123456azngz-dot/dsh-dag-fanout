@@ -4,7 +4,7 @@
 >
 > Multi-model collaboration for DSH: planning, fan-out execution, adversarial debate, and parallel division of labor — all on disk, all auditable.
 
-![tests](https://img.shields.io/badge/tests-159%20passing-brightgreen) ![node](https://img.shields.io/badge/node-%3E%3D20.0.0-blue) ![tools](https://img.shields.io/badge/tools-5-informational) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
+![tests](https://img.shields.io/badge/tests-179%20passing-brightgreen) ![node](https://img.shields.io/badge/node-%3E%3D20.0.0-blue) ![tools](https://img.shields.io/badge/tools-5-informational) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
 > **这是 DSH（DeepSeek Harness）本地插件仓库，不是 npm 包。** `package.json` 里 `private: true` 是有意的——不要 `npm publish`，也不要 `npm install` 它。安装方式见下方「安装」：把目录放进 `$DSH_HOME/profiles/web/plugins/`，重启 DSH 即生效。
 
@@ -81,6 +81,7 @@ git clone <本仓库> ~/.dsh/profiles/web/plugins/dsh-dag-fanout
 - Node.js **>= 20.0.0**（`package.json` 的 `engines` 已声明；开发与测试基线为 v24.18.0）
 - 一个 OpenAI 兼容的 LLM 网关（`/v1/models` + `/v1/chat/completions`）
 - *可选*：`dsh-team-hardening` —— `dag_work` 需要它提供的 `spawn_worker` / `worker_wait`。缺失时该工具会明确报错，其余四个不受影响。
+- *可选*：`@deepseek-ai/dsh-tools` —— 在场时工具注册带 schema 校验、`json_schema` 检查用真实现；**缺席也不影响**（`defineTool` 走恒等兜底，`json_schema` 走内置轻量校验）。所以 `git clone` 后无需宿主环境、无需 `npm install`，`npm test` 直接跑通（179 个全部不触网）。
 
 ---
 
@@ -113,7 +114,7 @@ git clone <本仓库> ~/.dsh/profiles/web/plugins/dsh-dag-fanout
 | 重试 | 只重试 429 / 5xx / 网络错误，2 次，退避 2s→8s；超时不原地重试（浪费更久） |
 | failover | 最多换 3 个候选模型，同厂商优先 |
 | 长产物 | ≥ 8000 字符自动落盘 `artifacts/<id>.md` 并登记 sha256，下游只收 800 字摘录 + 文件引用 |
-| 三道预算闸 | 调用数（超预估 ×1.5）、token（可选上限）、墙钟（默认 45 分钟）——任一超限即停，并在 `run.json` 写明 `aborted` 原因 |
+| 三道预算闸 | 调用数（超预估 ×1.5）、token（可选上限）、墙钟（默认 45 分钟）——任一超限即停，并在 `run.json` 写明 `aborted` 原因。`dag_debate` 另有**跨轮总闸**：`maxTotalCalls`/`maxTokens` 跨轮累计校验，每轮启动前+结束后各查一次，防止 5 轮辩论变成 5 倍预算超支 |
 
 **没有「静默成功」**：任何截断、降级、契约违约都会体现在 `run.json`、面板状态灯和报告里。
 
@@ -131,6 +132,7 @@ lib/
   engine.js       DAG 调度核心：拓扑分层、并发 worker、重试/failover、预算、契约校验
   planner.js      任务 → DAG 的规划与确认表渲染
   debate.js       论证会：提案/评审/综合三层提示词、多轮收敛、REPORT 渲染（纯函数）
+  debaterun.js    论证会多轮循环：提前收敛、跨轮喂回点评、状态汇总、跨轮预算闸（依赖注入，可单测）
   work.js         分工流水线：子任务归一化、写权限互斥校验、契约规范化、报告渲染（纯函数）
   workrun.js      分工流水线执行器：Stage1/2/3 编排（依赖注入，可单测）
   checks.js       契约断言执行器（优先复用 dsh-team-hardening，缺席时内置）
@@ -145,7 +147,7 @@ lib/
   mutex.js        进程内按 key 的异步互斥队列（同 key 串行）
 ```
 
-设计上把**纯函数**（debate / work / planner 的提示词构建与报告渲染）与**执行器**（engine / workrun）分开，网关一律以参数注入，所以 159 个单测**全部不触网、不花钱**——假网关返回预设文本即可跑完重试、failover、契约违约、预算熔断这些路径。
+设计上把**纯函数**（debate / work / planner 的提示词构建与报告渲染）与**执行器**（engine / workrun / debaterun）分开，网关一律以参数注入，所以 179 个单测**全部不触网、不花钱**——假网关返回预设文本即可跑完重试、failover、契约违约、预算熔断这些路径。
 
 ---
 
@@ -189,11 +191,11 @@ lib/
 
 ```bash
 cd ~/.dsh/profiles/web/plugins/dsh-dag-fanout
-npm test          # 9 个文件 159 tests，全绿
+npm test          # 10 个文件 179 tests，全绿
 ```
 
 ```text
-artifacts 8 / concurrency 10 / contract 21 / debate 21 / failover 14 / p0 18 / security 21 / shell 18 / work 28
+artifacts 8 / concurrency 10 / contract 23 / debate 21 / debaterun 12 / failover 14 / p0 18 / security 25 / shell 18 / work 30
 ```
 
 端到端自测（**需要真实网关**，不在 `npm test` 里）：
@@ -259,7 +261,7 @@ A DSH local plugin that makes heterogeneous models **actually collaborate** inst
 
 **Install**: drop the repo at `~/.dsh/profiles/web/plugins/dsh-dag-fanout`, restart DSH. Built and tested on Node v24.18.0. Needs an OpenAI-compatible gateway; `dag_work` additionally needs `dsh-team-hardening`.
 
-**Tests**: `npm test` → 159 passing across 9 files.
+**Tests**: `npm test` → 179 passing across 10 files, zero network required (works on a clean `git clone` without `npm install`).
 
 ---
 

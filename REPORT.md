@@ -2,7 +2,7 @@
 
 > 让异构模型**真正协作**、而不是各自答一遍的 DSH 本地插件。
 > 版本 0.1.0 ｜ MIT ｜ 报告日期 2026-12-03
-> 数据来源：本机 `~/.dsh/dag-runs` 的 26 次真实运行记录 + 9 个测试文件的 159 个单元测试。
+> 数据来源：本机 `~/.dsh/dag-runs` 的 26 次真实运行记录 + 10 个测试文件的 179 个单元测试。
 
 ---
 
@@ -33,35 +33,36 @@
 
 | 项 | 数值 |
 |---|---|
-| 源码（`lib/`） | 16 模块，5,410 行 |
-| 测试（`tests/`） | 9 个单测文件 + 2 个端到端脚本，2,192 行（单测） |
-| 全仓 js/mjs | 7,602 行 |
-| 单测 | **159 个，全部通过，全部不触网** |
-| git 跟踪文件 | 36 个 |
+| 源码（`lib/`） | 17 模块，5,622 行 |
+| 测试（`tests/`） | 10 个单测文件 + 2 个端到端脚本，2,631 行（单测） |
+| 全仓 js/mjs | 8,351 行 |
+| 单测 | **179 个，全部通过，全部不触网（干净 clone 无 `npm install` 也全绿）** |
+| git 跟踪文件 | 40 个 |
 | 运行时 | Node v24.18.0 |
 
 ### 模块职责
 
 | 模块 | 行数 | 职责 |
 |---|---|---|
-| `lib/engine.js` | 1108 | DAG 调度核心：拓扑分层、并发 worker、重试/failover、预算、契约校验、shell 节点 |
-| `lib/index.js` | 1078 | 五个工具的注册与宿主适配（网关解析、job.json、面板数据源） |
+| `lib/engine.js` | 1105 | DAG 调度核心：拓扑分层、并发 worker、重试/failover、预算、契约校验、shell 节点 |
+| `lib/index.js` | 1039 | 五个工具的注册与宿主适配（网关解析、job.json、面板数据源、defineTool 动态导入） |
 | `lib/work.js` | 596 | 分工流水线纯函数：子任务归一化、写权限互斥、契约规范化、报告渲染 |
 | `lib/debate.js` | 547 | 论证会纯函数：提案/评审/综合提示词、多轮收敛、匿名代号、REPORT 渲染 |
-| `lib/workrun.js` | 284 | 分工流水线执行器：Stage1/2/3 编排（依赖注入，可单测） |
+| `lib/debaterun.js` | 127 | 论证会多轮执行器：提前收敛、跨轮喂回点评、状态汇总、跨轮预算闸（依赖注入，可单测） |
+| `lib/workrun.js` | 290 | 分工流水线执行器：Stage1/2/3 编排（依赖注入，可单测） |
+| `lib/checks.js` | 305 | 契约断言执行器（优先复用 `dsh-team-hardening`，缺席时内置；json_schema 校验动态加载 + 内置兜底） |
 | `lib/store.js` | 207 | 磁盘布局与读写（run.json / nodes/ / artifacts/ / REPORT.md / job.json），共享清单按 runId 加锁 |
-| `lib/checks.js` | 224 | 契约断言执行器（优先复用 `dsh-team-hardening`，缺席时内置；命令走白名单 argv） |
 | `lib/client.js` | 178 | 右侧栏只读面板 |
+| `lib/allowlist.js` | 265 | **安全单一事实源**：shell/检查命令三档白名单、git 只读子命令、元字符拦截、环境去敏 |
 | `lib/planner.js` | 177 | 任务 → DAG 规划与确认表渲染 |
+| `lib/fsutil.js` | 177 | 安全 id、路径规范化/沙箱校验（含 realpath）、uuid 唯一临时名原子写 |
 | `lib/pool.js` | 174 | 模型池实测（45s 超时、16 并发、6h 缓存）与家族去重 |
 | `lib/gateway.js` | 149 | 网关客户端（纯函数 + `fetch` 注入） |
 | `lib/credentials.js` | 148 | 凭据解析（cordis 配置缩进栈 + `.credentials.yaml` 回退） |
 | `lib/errors.js` | 93 | `AppError` 分类、`isRetryable` 判定、密钥脱敏 |
-| `lib/fsutil.js` | 177 | 安全 id、路径规范化/沙箱校验（含 realpath）、uuid 唯一临时名原子写 |
-| `lib/allowlist.js` | 225 | **安全单一事实源**：shell/检查命令三档白名单、git 只读子命令、元字符拦截、环境去敏 |
 | `lib/mutex.js` | 45 | 进程内按 key 的异步互斥队列（同 key 串行、异 key 并行、异常不断链） |
 
-**纯函数与执行器分离**是这套结构的支点：提示词构建、契约规范化、报告渲染都是纯函数，网关一律以参数注入。所以 159 个单测可以零网络、零费用地覆盖重试、failover、契约违约、预算熔断、写权限冲突这些「平时很难触发的路径」。
+**纯函数与执行器分离**是这套结构的支点：提示词构建、契约规范化、报告渲染都是纯函数，网关一律以参数注入。所以 179 个单测可以零网络、零费用地覆盖重试、failover、契约违约、预算熔断、写权限冲突这些「平时很难触发的路径」。
 
 ---
 
@@ -127,16 +128,17 @@
 
 ## 4. 验证
 
-### 4.1 单元测试（159 个，全绿）
+### 4.1 单元测试（179 个，全绿）
 
 | 文件 | 数量 | 覆盖的核心路径 |
 |---|---|---|
-| `work.test.mjs` | 28 | 契约校验失败、预算熔断、写权限冲突隔离、Worker 自称达标但总装复核不过 |
-| `contract.test.mjs` | 21 | 契约解析、围栏容忍、缺键/空值、`each` 子契约、违约触发 failover |
+| `work.test.mjs` | 30 | 契约校验失败、预算熔断、写权限冲突隔离、Worker 自称达标但总装复核不过 |
+| `security.test.mjs` | 25 | **白名单三档互斥**、元字符/路径式 bin/NUL 拦截、`allowExec` 开关、环境去敏、路径沙箱、严格 JSON 契约、**json_schema 通过/失败/缺 schema + 内置兜底行为** |
+| `contract.test.mjs` | 23 | 契约解析、围栏容忍、缺键/空值、`each` 子契约、违约触发 failover |
+| `debaterun.test.mjs` | 12 | **多轮编排集成**：提前收敛、跨轮喂回（匿名）、调用/token 跨轮累加、**收敛不吞失败**（回归）、中止如实上报、**跨轮总预算熔断**（回归）、轮内闸先爆、预算充足不误伤 |
 | `debate.test.mjs` | 21 | 家族去重、节点结构、多轮 `.rN` 后缀、收敛报告渲染、失败辩手显式警告 |
 | `p0.test.mjs` | 18 | 错误分类、脱敏、凭据 YAML、cordis 深层缩进解析、路径穿越防护、原子写 |
 | `shell.test.mjs` | 18 | 命令切词与白名单、**解释器/壳一律拒绝**、git 只读子命令、元字符拒绝、超时强杀、超长输出截断落盘 |
-| `security.test.mjs` | 21 | **白名单三档互斥**、元字符/路径式 bin/NUL 拦截、`allowExec` 开关、环境去敏、路径规范化与 realpath 沙箱、严格 JSON 契约 |
 | `failover.test.mjs` | 14 | 同厂商优先、ABORTED/BUDGET 不切换、空产出视为未完成、尝试顺序完整记录 |
 | `concurrency.test.mjs` | 10 | **同 key 串行/异 key 并行/异常不断链**、uuid 临时名、`updateManifest` 与 `writeArtifact` 并发不丢更新、job.json 两段式 |
 | `artifacts.test.mjs` | 8 | 长产物落盘 + sha256 登记、摘录注入、`inlineUpstream` / `noArtifact` 开关 |
@@ -216,7 +218,7 @@ npm test
 # 安装：把仓库放到插件目录，重启 DSH 进程
 git clone <repo> ~/.dsh/profiles/web/plugins/dsh-dag-fanout
 
-# 测试：159 个单测，零网络零费用
+# 测试：179 个单测，零网络零费用（干净 clone 直接跑通）
 cd ~/.dsh/profiles/web/plugins/dsh-dag-fanout && npm test
 
 # 端到端（需要真实网关，不在 npm test 里）
