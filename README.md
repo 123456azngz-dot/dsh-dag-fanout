@@ -1,12 +1,33 @@
 # dsh-dag-fanout
 
-> 多模型协作编排插件 —— 让几个不同厂商的模型真正**分工干活**，而不是各自说一遍话。
->
-> Multi-model collaboration for DSH: planning, fan-out execution, adversarial debate, and parallel division of labor — all on disk, all auditable.
+**让多个不同厂商的大模型像一支团队那样工作——互相挑错、分工写文件、全程落盘可审计，而不是各答一遍再拼接。**
+
+> dsh-dag-fanout turns multiple LLMs from different vendors into one team — cross-critique, parallel file-level division of labor, and fully auditable runs on disk. Not "N models each answer, then merge."
 
 ![tests](https://img.shields.io/badge/tests-179%20passing-brightgreen) ![node](https://img.shields.io/badge/node-%3E%3D20.0.0-blue) ![tools](https://img.shields.io/badge/tools-5-informational) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
-> **这是 DSH（DeepSeek Harness）本地插件仓库，不是 npm 包。** `package.json` 里 `private: true` 是有意的——不要 `npm publish`，也不要 `npm install` 它。安装方式见下方「安装」：把目录放进 `$DSH_HOME/profiles/web/plugins/`，重启 DSH 即生效。
+<!-- TODO: 放一张 DAG 流水线面板截图或 30 秒演示 GIF 在这里，这是涨 star 最重要的一格 -->
+
+## 30 秒看懂
+
+```text
+你: dag_debate { idea: "这个功能该做成插件还是内置模块？", debaters: 3, rounds: 2 }
+→ 3 个异构模型各自提案 → 必须逐字引用原话互相挑错 → 收敛成一份中性对比报告（不替你拍板）
+
+你: dag_work { task: "给这个库加一个 CSV 导出模块，含单测和文档", maxSubtasks: 4 }
+→ 旗舰模型拆任务 → 轻量模型并行写不同文件（写权限互斥，不打架）→ 旗舰验收
+```
+
+## 安装（1 分钟）
+
+```bash
+git clone https://github.com/123456azngz-dot/dsh-dag-fanout ~/.dsh/profiles/web/plugins/dsh-dag-fanout
+# 重启 DSH，五个工具与右侧栏「DAG 流水线」面板即生效
+```
+
+需要 Node.js >= 20 和一个 OpenAI 兼容的 LLM 网关。细节与可选依赖见下方「安装」。
+
+> 本仓库是 DSH（DeepSeek Harness）本地插件，不是 npm 包：`private: true` 是有意的，不要 `npm publish` / `npm install` 它。
 
 ---
 
@@ -72,7 +93,7 @@ dag_work { task: "给这个库加一个 CSV 导出模块，含单测和文档", 
 本插件是 **DSH 本地插件**（非 npm 包），手动放置即可：
 
 ```bash
-git clone <本仓库> ~/.dsh/profiles/web/plugins/dsh-dag-fanout
+git clone https://github.com/123456azngz-dot/dsh-dag-fanout ~/.dsh/profiles/web/plugins/dsh-dag-fanout
 # 然后重启 DSH 进程，五个工具与右侧栏「DAG 流水线」面板即生效
 ```
 
@@ -264,6 +285,10 @@ A DSH local plugin that makes heterogeneous models **actually collaborate** inst
 **Tests**: `npm test` → 179 passing across 10 files, zero network required (works on a clean `git clone` without `npm install`).
 
 ---
+
+## Star & 反馈
+
+如果这个插件对你有用，点个 ⭐ Star 是对作者最大的鼓励。遇到问题或有想法，欢迎开 Issue——真实使用场景的反馈最能帮它变好。
 
 ## License
 
