@@ -6,6 +6,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { executeNode, failoverCandidates, normalizeNode, DagError, LIMITS, runDag } from '../lib/engine.js';
 
 const MSGS = [{ role: 'user', content: 'hi' }];
@@ -143,6 +146,30 @@ test('budget 对每次尝试（含 failover 调用）计数', async () => {
   assert.equal(budget.spent, 2);
 });
 
+test('redundant>1 候选也必须满足 outputContract', async () => {
+  let calls = 0;
+  const gw = {
+    complete: async ({ model }) => {
+      calls += 1;
+      return {
+        text: calls === 1 ? '{"other":"ok"}' : '{"summary":"valid","risks":["risk"]}',
+        usage: { total_tokens: 5 },
+        model,
+        elapsed: 1,
+      };
+    },
+  };
+  const env = await executeNode(
+    mkNode({ redundant: 2, retries: 0, outputContract: { type: 'json', required: ['summary', 'risks'] } }),
+    MSGS,
+    baseDeps(gw, []),
+  );
+  assert.equal(env.status, 'ok');
+  assert.equal(env.output, '{"summary":"valid","risks":["risk"]}');
+  assert.equal(env.redundant.n, 2);
+  assert.equal(env.redundant.ok, 1);
+});
+
 test('redundant>1 路径保持原语义（不触发 failover）', async () => {
   const gw = fakeGateway({ 'trae-cn/primary': '429', 'trae-cn/backup': 'good' });
   const env = await executeNode(mkNode({ redundant: 2, retries: 0 }), MSGS, baseDeps(gw, ['trae-cn/backup']));
@@ -162,8 +189,7 @@ test('主模型 TIMEOUT → 切换备选（TIMEOUT 可降级，只是不原地�
 
 test('runDag 原始 dag（未 normalize）默认启用 failover —— t8ju 回归', async () => {
   const gw = fakeGateway({ 'trae-cn/primary': 'timeout', 'trae-cn/backup': 'good' });
-  const fsmod = await import('node:fs');
-  const runsRoot = fsmod.mkdtempSync((process.env.HOME || process.cwd()) + '/.dsh/fo-run-');
+  const runsRoot = mkdtempSync(join(tmpdir(), 'dsh-fo-run-'));
   try {
     const dag = { task: 't', nodes: [{ id: 'T1', kind: 'text', model: 'trae-cn/primary', prompt: 'p', deps: [], retries: 0 }] };
     const result = await runDag({ dag, gateway: gw, runsRoot, runId: 'fo-test', pool: ['trae-cn/backup'] });
@@ -173,6 +199,6 @@ test('runDag 原始 dag（未 normalize）默认启用 failover —— t8ju 回�
     assert.equal(env.model, 'trae-cn/backup');
     assert.equal(env.failover && env.failover.switched, true);
   } finally {
-    fsmod.rmSync(runsRoot, { recursive: true, force: true });
+    rmSync(runsRoot, { recursive: true, force: true });
   }
 });
