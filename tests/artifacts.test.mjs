@@ -10,11 +10,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeArtifact, readArtifactsManifest, runPaths } from '../lib/store.js';
 import { runDag, normalizeNode, LIMITS } from '../lib/engine.js';
 
-const tmpRoot = () => mkdtempSync((process.env.HOME || process.cwd()) + '/.dsh/art-run-');
+const tmpRoot = () => mkdtempSync(join(tmpdir(), 'dsh-art-run-'));
 
 /** 假网关：按模型名注入行为；记录每次调用的 messages 供下游注入断言。 */
 function fakeGateway(behavior) {

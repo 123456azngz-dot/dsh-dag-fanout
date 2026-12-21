@@ -290,6 +290,8 @@ const TWO_SUB_PLAN = plan([
 test('runWork: 两个子任务并行达标 → done，全部 passed，无升级', async () => {
   const gw = fakeGateway(TWO_SUB_PLAN);
   const spawned = [];
+  let activeChecks = 0;
+  let maxActiveChecks = 0;
   const out = await runWork({
     task: '做个东西',
     root: '/repo',
@@ -300,7 +302,13 @@ test('runWork: 两个子任务并行达标 → done，全部 passed，无升级'
     spawnWorker: async (spec) => { spawned.push(spec); return { ok: true, worker_id: 'w-' + spec.label, child_id: 'c-' + spec.label }; },
     waitWorker: async () => ({ settled: true, worker: { verdict: 'passed', status: 'passed', contract: { unmet: 0 } } }),
     usageOf: async () => 30,
-    runChecks: async () => ({ passed: true, unmet: 0, results: [] }),
+    runChecks: async () => {
+      activeChecks += 1;
+      maxActiveChecks = Math.max(maxActiveChecks, activeChecks);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      activeChecks -= 1;
+      return { passed: true, unmet: 0, results: [] };
+    },
   });
   assert.equal(out.status, 'done');
   assert.equal(out.subtasks.length, 2);
@@ -309,6 +317,7 @@ test('runWork: 两个子任务并行达标 → done，全部 passed，无升级'
   assert.ok(spawned.every((s) => s.model === 'trae-cn/deepseek-v4.1-flash'), '默认派轻量模型');
   assert.ok(spawned.every((s) => s.contract.includes('file_exists')), '子任务契约随 spawn 下发');
   assert.equal(out.conflicts.length, 0);
+  assert.equal(maxActiveChecks, 2, 'Stage3 子任务复核应并行执行');
   assert.equal(out.budget.used, 10 + 30 * 2 + 5);
 });
 
