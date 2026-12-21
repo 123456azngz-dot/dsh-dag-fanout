@@ -1,6 +1,6 @@
 {
   "name": "dsh-dag-fanout",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "多模型协作编排插件：dag_plan / dag_run / dag_status / dag_debate / dag_work + 只读面板",
   "keywords": [
