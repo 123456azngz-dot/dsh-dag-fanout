@@ -89,9 +89,14 @@ test('checkShellCommand：git 只放行只读子命令，危险参数被拒（P0
   // 写操作 / 网络子命令不在只读表里
   assert.throws(() => checkShellCommand('git push', { runDir }), (e) => e.message.includes('只读白名单'));
   assert.throws(() => checkShellCommand('git commit -m x', { runDir }), (e) => e.message.includes('只读白名单'));
-  // -c 能改写配置让 git 执行任意程序 → 危险参数拒绝
+  // -c / 连写 / -C 能改写配置或欺骗子命令 → 危险参数拒绝
   assert.throws(() => checkShellCommand('git -c core.pager=evil log', { runDir }), (e) => e.message.includes('危险参数') || e.message.includes('被拒绝'));
+  assert.throws(() => checkShellCommand('git -ccore.pager=evil log', { runDir }), (e) => e.message.includes('被拒绝'));
+  assert.throws(() => checkShellCommand('git -C log push', { runDir }), (e) => e.message.includes('被拒绝'));
   assert.throws(() => checkShellCommand('git --exec-path=/tmp log', { runDir }), (e) => e.message.includes('被拒绝'));
+  assert.throws(() => checkShellCommand('./cat a.txt', { runDir }), (e) => e.message.includes('PATH'));
+  assert.throws(() => checkShellCommand('cat --file=/etc/passwd', { runDir }), (e) => e.message.includes('artifacts'));
+  assert.throws(() => checkShellCommand('cat ~/secret', { runDir }), (e) => e.message.includes('家目录'));
 });
 
 test('shellEnv：剥掉疑似凭据变量，保留常规变量', () => {

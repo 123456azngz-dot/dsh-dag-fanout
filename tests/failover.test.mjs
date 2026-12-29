@@ -202,3 +202,30 @@ test('runDag 原始 dag（未 normalize）默认启用 failover —— t8ju 回�
     rmSync(runsRoot, { recursive: true, force: true });
   }
 });
+
+test('redundant>1 拒绝空白候选并透传 TOKEN_BUDGET（不被其他成功候选吞掉）', async () => {
+  const gwEmpty = { complete: async ({ model }) => ({ text: '   ', usage: { total_tokens: 1 }, model, elapsed: 1 }) };
+  const envEmpty = await executeNode(mkNode({ redundant: 2, retries: 0 }), MSGS, baseDeps(gwEmpty, []));
+  assert.equal(envEmpty.status, 'failed');
+  assert.equal(envEmpty.errorCode, 'REDUNDANT_ALL_FAILED');
+
+  let calls = 0;
+  const gwFatal = {
+    complete: async ({ model }) => {
+      calls += 1;
+      if (calls === 2) throw new DagError('token budget exceeded', { code: 'TOKEN_BUDGET' });
+      return { text: 'ok', usage: { total_tokens: 5 }, model, elapsed: 1 };
+    },
+  };
+  const envFatal = await executeNode(mkNode({ redundant: 2, retries: 0 }), MSGS, baseDeps(gwFatal, []));
+  assert.equal(envFatal.status, 'failed');
+  assert.equal(envFatal.errorCode, 'TOKEN_BUDGET');
+});
+
+test('failoverCandidates 支持 exclude 排除同场在用模型', () => {
+  const pool = ['trae-cn/primary', 'trae-cn/peer', 'trae-cn/free', 'other/m1'];
+  assert.deepEqual(
+    failoverCandidates('trae-cn/primary', pool, 3, ['trae-cn/peer']),
+    ['trae-cn/free', 'other/m1'],
+  );
+});

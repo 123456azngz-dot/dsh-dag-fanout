@@ -4,7 +4,7 @@
 
 > dsh-dag-fanout turns multiple LLMs from different vendors into one team — cross-critique, parallel file-level division of labor, and fully auditable runs on disk. Not "N models each answer, then merge."
 
-![tests](https://img.shields.io/badge/tests-179%20passing-brightgreen) ![node](https://img.shields.io/badge/node-%3E%3D20.0.0-blue) ![tools](https://img.shields.io/badge/tools-5-informational) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
+![tests](https://img.shields.io/badge/tests-193%20passing-brightgreen) ![node](https://img.shields.io/badge/node-%3E%3D20.0.0-blue) ![tools](https://img.shields.io/badge/tools-5-informational) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
 <!-- TODO: 放一张 DAG 流水线面板截图或 30 秒演示 GIF 在这里，这是涨 star 最重要的一格 -->
 
@@ -102,7 +102,7 @@ git clone https://github.com/123456azngz-dot/dsh-dag-fanout ~/.dsh/profiles/web/
 - Node.js **>= 20.0.0**（`package.json` 的 `engines` 已声明；开发与测试基线为 v24.18.0）
 - 一个 OpenAI 兼容的 LLM 网关（`/v1/models` + `/v1/chat/completions`）
 - *可选*：`dsh-team-hardening` —— `dag_work` 需要它提供的 `spawn_worker` / `worker_wait`。缺失时该工具会明确报错，其余四个不受影响。
-- *可选*：`@deepseek-ai/dsh-tools` —— 在场时工具注册带 schema 校验、`json_schema` 检查用真实现；**缺席也不影响**（`defineTool` 走恒等兜底，`json_schema` 走内置轻量校验）。所以 `git clone` 后无需宿主环境、无需 `npm install`，`npm test` 直接跑通（179 个全部不触网）。
+- *可选*：`@deepseek-ai/dsh-tools` —— 在场时工具注册带 schema 校验、`json_schema` 检查用真实现；**缺席也不影响**（`defineTool` 走恒等兜底，`json_schema` 走内置轻量校验）。所以 `git clone` 后无需宿主环境、无需 `npm install`，`npm test` 直接跑通（193 个全部不触网）。
 
 ---
 
@@ -168,7 +168,7 @@ lib/
   mutex.js        进程内按 key 的异步互斥队列（同 key 串行）
 ```
 
-设计上把**纯函数**（debate / work / planner 的提示词构建与报告渲染）与**执行器**（engine / workrun / debaterun）分开，网关一律以参数注入，所以 179 个单测**全部不触网、不花钱**——假网关返回预设文本即可跑完重试、failover、契约违约、预算熔断这些路径。
+设计上把**纯函数**（debate / work / planner 的提示词构建与报告渲染）与**执行器**（engine / workrun / debaterun）分开，网关一律以参数注入，所以 193 个单测**全部不触网、不花钱**——假网关返回预设文本即可跑完重试、failover、契约违约、预算熔断这些路径。
 
 ---
 
@@ -212,11 +212,11 @@ lib/
 
 ```bash
 cd ~/.dsh/profiles/web/plugins/dsh-dag-fanout
-npm test          # 10 个文件 179 tests，全绿
+npm test          # 10 个文件 193 tests，全绿
 ```
 
 ```text
-artifacts 8 / concurrency 10 / contract 23 / debate 21 / debaterun 12 / failover 14 / p0 18 / security 25 / shell 18 / work 30
+artifacts 8 / concurrency 10 / contract 23 / debate 21 / debaterun 15 / failover 17 / p0 20 / security 28 / shell 18 / work 33
 ```
 
 端到端自测（**需要真实网关**，不在 `npm test` 里）：
@@ -282,7 +282,7 @@ A DSH local plugin that makes heterogeneous models **actually collaborate** inst
 
 **Install**: drop the repo at `~/.dsh/profiles/web/plugins/dsh-dag-fanout`, restart DSH. Built and tested on Node v24.18.0. Needs an OpenAI-compatible gateway; `dag_work` additionally needs `dsh-team-hardening`.
 
-**Tests**: `npm test` → 179 passing across 10 files, zero network required (works on a clean `git clone` without `npm install`).
+**Tests**: `npm test` → 193 passing across 10 files, zero network required (works on a clean `git clone` without `npm install`).
 
 ---
 

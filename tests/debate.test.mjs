@@ -17,6 +17,7 @@ import {
   countItems,
   parseCritiques,
   renderDebateReport,
+  modelFamily,
 } from '../lib/debate.js';
 
 test('pickDebaters: 空池抛错', () => {
@@ -30,10 +31,7 @@ test('pickDebaters: n 夹紧 2-5', () => {
   assert.equal(pickDebaters(pool, 1.4).length, 2);
 });
 
-const familyOf = (m) => {
-  const body = m.includes('/') ? m.split('/').slice(1).join('/') : m;
-  return body.toLowerCase().replace(/[-_].*$/, '') || body.toLowerCase();
-};
+const familyOf = modelFamily;
 
 test('pickDebaters: 家族分散优先且不重复（网关前缀不是家族）', () => {
   const pool = ['trae-cn/x', 'trae-cn/y', 'codebuddy-cn/z', 'loomy/w', 'trae-cn/v', 'raccoon/u'];
@@ -43,13 +41,20 @@ test('pickDebaters: 家族分散优先且不重复（网关前缀不是家族）
   assert.ok(got.includes('codebuddy-cn/z'));
 });
 
-test('pickDebaters: 同一家族换网关也不得同时上场', () => {
-  const pool = ['trae-cn/deepseek-v4.1-flash', 'raccoon/sn-deepseek-v4-1-flash-1017', 'codebuddy-cn/glm-5.3', 'codebuddy-cn/kimi-k3.1-pro'];
+test('pickDebaters: 同一家族换网关也不得同时上场（含 sn- 前缀与数字紧邻型号）', () => {
+  const pool = ['trae-cn/deepseek-v4.1-flash', 'raccoon/sn-deepseek-v4-1-flash-1017', 'raccoon/sn-glm-5-3', 'codebuddy-cn/kimi-k3.1-pro'];
   const got = pickDebaters(pool, 3);
   const fams = got.map(familyOf);
   assert.equal(new Set(fams).size, 3);
-  const ds = got.filter((m) => familyOf(m) === 'deepseek');
-  assert.equal(ds.length, 1);
+  assert.equal(got.filter((m) => familyOf(m) === 'deepseek').length, 1);
+  assert.equal(modelFamily('raccoon/sn-deepseek-v4-1-flash-1017'), 'deepseek');
+  assert.equal(modelFamily('raccoon/sn-glm-5-3'), 'glm');
+  assert.equal(modelFamily('loomy/qwen3.8-flash'), 'qwen');
+  assert.equal(modelFamily('trae-cn/qwen-3.7-plus'), 'qwen');
+  assert.equal(modelFamily('codebuddy-cn/hy4flash'), 'hy');
+  assert.equal(modelFamily('codebuddy-cn/hy4std'), 'hy');
+  assert.equal(modelFamily('trae-cn/Doubao-Seed-2.0-Code'), 'doubao');
+  assert.equal(modelFamily('trae-cn/seed-code-pro-0430'), 'doubao');
 });
 
 test('pickDebaters: 池不足报错', () => {

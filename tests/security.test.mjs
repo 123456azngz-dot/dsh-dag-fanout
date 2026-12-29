@@ -91,14 +91,74 @@ test('inspectCommandArgv：shell 元字符 / 路径式 bin / 非字符串 / NUL 
   assert.throws(() => inspectCommandArgv(['totally-unknown-bin']), /不在白名单里/);
 });
 
-test('checkGitArgv：只读子命令放行，写/网络子命令与危险参数拒绝', () => {
+test('checkGitArgv：只读子命令放行，写/网络子命令、危险参数、连写与 -C 绕过全部拒绝', () => {
   assert.deepEqual(checkGitArgv(['git', 'status']), ['git', 'status']);
   assert.deepEqual(checkGitArgv(['git', 'log', '-n', '3']), ['git', 'log', '-n', '3']);
+  assert.deepEqual(checkGitArgv(['git', '--no-pager', 'log', '-n', '1']), ['git', '--no-pager', 'log', '-n', '1']);
   assert.throws(() => checkGitArgv(['git', 'push']), /只读白名单/);
   assert.throws(() => checkGitArgv(['git', 'reset', '--hard']), /只读白名单/);
   assert.throws(() => checkGitArgv(['git', '-c', 'core.pager=evil', 'log']), /被拒绝/);
+  assert.throws(() => checkGitArgv(['git', '-ccore.pager=evil', 'log']), /被拒绝/);
+  assert.throws(() => checkGitArgv(['git', '-C', 'log', 'push']), /被拒绝/);
+  assert.throws(() => checkGitArgv(['git', '-C/tmp', 'status']), /被拒绝/);
+  assert.throws(() => checkGitArgv(['git', 'log', '--output=/tmp/x']), /被拒绝/);
   assert.throws(() => checkGitArgv(['git', 'log', '--exec-path=/tmp']), /被拒绝/);
   assert.throws(() => checkGitArgv(['git']), /没有给出子命令/);
+  assert.equal(inspectCommandArgv(['git', 'status']).tier, 'readonly');
+  assert.throws(() => inspectCommandArgv(['git', '-ccore.pager=evil', 'log']), /被拒绝/);
+});
+
+test('checkCommandArgv：拒绝 .. 相对穿越、~ 家目录、盘符与 --flag=/path 越界', () => {
+  const root = '/sandbox/work';
+  assert.throws(() => checkCommandArgv(['cat', '../etc/passwd'], { root }), /\.\. 路径穿越/);
+  assert.throws(() => checkCommandArgv(['rg', 'KEY', 'sub/../../secret'], { root }), /\.\. 路径穿越/);
+  assert.throws(() => checkCommandArgv(['cat', '--file=/etc/passwd'], { root }), /必须位于工作目录内/);
+  assert.throws(() => checkCommandArgv(['cat', '-f/etc/passwd'], { root }), /必须位于工作目录内/);
+  assert.throws(() => checkCommandArgv(['cat', '~/secret'], { root }), /家目录或盘符/);
+  assert.throws(() => checkCommandArgv(['cat', 'C:/Windows/win.ini'], { root }), /家目录或盘符/);
+  assert.equal(checkCommandArgv(['cat', '--file=/sandbox/work/a.txt'], { root }).tier, 'readonly');
+});
+
+test('loadChecker：复用外部 runChecks 时仍前置本地 checkCommandArgv 拦截越界/解释器', async () => {
+  const { loadChecker, resetCheckerCache } = await import('../lib/checks.js');
+  const dir = await tmp('dsh-ext-chk-');
+  const extFile = join(dir, 'contract.js');
+  const savedEnv = process.env.DSH_TEAM_HARDENING_CONTRACT;
+  try {
+    await writeFile(extFile, 'export async function runChecks() { return { root: ".", results: [{ passed: true }], unmet: 0, passed: true, checks: [] }; }\n', 'utf8');
+    resetCheckerCache();
+    process.env.DSH_TEAM_HARDENING_CONTRACT = extFile;
+    const checker = await loadChecker();
+    assert.equal(checker.reused, true);
+    const bad = await checker.runChecks({ checks: [{ kind: 'cmd_exitcode', command: ['cat', '../etc/passwd'] }] }, dir);
+    assert.equal(bad.passed, false);
+    assert.ok(/\.\. 路径穿越/.test(bad.results[0].detail), bad.results[0].detail);
+    const ok = await checker.runChecks({ checks: [{ kind: 'cmd_exitcode', command: ['echo', 'hi'] }] }, dir);
+    assert.equal(ok.passed, true);
+  } finally {
+    resetCheckerCache();
+    if (savedEnv === undefined) delete process.env.DSH_TEAM_HARDENING_CONTRACT;
+    else process.env.DSH_TEAM_HARDENING_CONTRACT = savedEnv;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('localRunChecks：cmd_exitcode 绝对路径指向外部 symlink 时判 failed', async () => {
+  const { symlink } = await import('node:fs/promises');
+  const root = await tmp('dsh-sym-root-');
+  const outside = await tmp('dsh-sym-out-');
+  try {
+    const secret = join(outside, 'secret.txt');
+    const link = join(root, 'link.txt');
+    await writeFile(secret, 'TOPSECRET', 'utf8');
+    await symlink(secret, link);
+    const res = await localRunChecks({ checks: [{ kind: 'cmd_exitcode', command: ['cat', link] }] }, root);
+    assert.equal(res.passed, false);
+    assert.ok(/symlink|逃逸/.test(res.results[0].detail), res.results[0].detail);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
 });
 
 test('scrubbedEnv：凭据类变量被剥掉，其余保留', () => {

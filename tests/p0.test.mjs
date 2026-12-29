@@ -160,6 +160,36 @@ test('parseCordisConfig 忽略注释、空值块与重复地址', () => {
   assert.equal(entries[0].baseURL, 'http://127.0.0.1:8790/v1');
 });
 
+test('parseCordisConfig 保留直写 apiKey 字段', () => {
+  const config = [
+    'providers:',
+    '  inline:',
+    '    baseURL: http://127.0.0.1:9000/v1',
+    '    apiKey: "sk-inline-secret"',
+  ].join('\n');
+  const entries = parseCordisConfig(config);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].apiKey, 'sk-inline-secret');
+});
+
+test('validatePlan 在规划阶段拦截危险 shell 命令', async () => {
+  const { validatePlan } = await import('../lib/planner.js');
+  assert.throws(
+    () => validatePlan({
+      task: 'bad shell',
+      nodes: [{ id: 'SH', kind: 'shell', command: 'node -e "1"', prompt: 'run', deps: [] }],
+    }, { pool: ['m/a'], maxNodes: 4 }),
+    /shell 命令未通过安检/,
+  );
+  assert.throws(
+    () => validatePlan({
+      task: 'bad git',
+      nodes: [{ id: 'SH', kind: 'shell', command: 'git -C log push', prompt: 'run', deps: [] }],
+    }, { pool: ['m/a'], maxNodes: 4 }),
+    /shell 命令未通过安检/,
+  );
+});
+
 test('pickGateway 优先选择本地网关并处理空列表', () => {
   const entries = [
     { baseURL: 'http://remote:1' },

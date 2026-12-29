@@ -321,7 +321,36 @@ test('runWork: 两个子任务并行达标 → done，全部 passed，无升级'
   assert.equal(out.budget.used, 10 + 30 * 2 + 5);
 });
 
-test('runWork: 轻量模型契约不达标 → 自动升级旗舰兜底', async () => {
+test('runWork: 轻量模型契约连续 2 次不达标 → 同模型重试 1 次后再升级旗舰兜底', async () => {
+  const gw = fakeGateway(plan([{ title: 'A', goal: '写 a', files: ['a.js'] }]));
+  const models = [];
+  let n = 0;
+  const out = await runWork({
+    task: '做个东西',
+    root: '/repo',
+    gateway: gw,
+    budget: createBudget({ maxTotalTokens: 100000 }),
+    flagship: 'trae-cn/DeepSeek-V4-Pro',
+    lights: ['trae-cn/deepseek-v4.1-flash'],
+    spawnWorker: async (spec) => { models.push(spec.model); n += 1; return { ok: true, worker_id: 'w' + n, child_id: 'c' + n }; },
+    waitWorker: async () => ({
+      settled: true,
+      worker: n <= 2
+        ? { verdict: 'failed', status: 'failed', contract: { unmet: 2 }, diagnostic: '契约未达标' }
+        : { verdict: 'passed', status: 'passed', contract: { unmet: 0 } },
+    }),
+    usageOf: async () => 20,
+  });
+  assert.deepEqual(models, ['trae-cn/deepseek-v4.1-flash', 'trae-cn/deepseek-v4.1-flash', 'trae-cn/DeepSeek-V4-Pro']);
+  const r = out.results.T1;
+  assert.equal(r.status, 'passed');
+  assert.equal(r.upgraded, true);
+  assert.equal(r.model, 'trae-cn/DeepSeek-V4-Pro');
+  assert.equal(r.attempts.length, 3);
+  assert.equal(out.status, 'done');
+});
+
+test('runWork: 轻量模型首次契约失败、同模型重试达标 → 不升级旗舰', async () => {
   const gw = fakeGateway(plan([{ title: 'A', goal: '写 a', files: ['a.js'] }]));
   const models = [];
   let n = 0;
@@ -336,18 +365,89 @@ test('runWork: 轻量模型契约不达标 → 自动升级旗舰兜底', async 
     waitWorker: async () => ({
       settled: true,
       worker: n === 1
-        ? { verdict: 'failed', status: 'failed', contract: { unmet: 2 }, diagnostic: '契约未达标' }
+        ? { verdict: 'failed', status: 'failed', contract: { unmet: 1 }, diagnostic: '缺字段' }
         : { verdict: 'passed', status: 'passed', contract: { unmet: 0 } },
     }),
-    usageOf: async () => 20,
+    usageOf: async () => 15,
   });
-  assert.deepEqual(models, ['trae-cn/deepseek-v4.1-flash', 'trae-cn/DeepSeek-V4-Pro']);
-  const r = out.results.T1;
-  assert.equal(r.status, 'passed');
-  assert.equal(r.upgraded, true);
-  assert.equal(r.model, 'trae-cn/DeepSeek-V4-Pro');
-  assert.equal(r.attempts.length, 2);
+  assert.deepEqual(models, ['trae-cn/deepseek-v4.1-flash', 'trae-cn/deepseek-v4.1-flash']);
+  assert.equal(out.results.T1.upgraded, false);
   assert.equal(out.status, 'done');
+});
+
+test('runWork: 真实目录捕获越权写入、完工后覆盖，并将 regressions 与产物摘录喂给 Stage3', async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = mkdtempSync(join(tmpdir(), 'dsh-work-snap-'));
+  try {
+    let stage3Prompt = '';
+    const gw = {
+      async complete(req) {
+        if (req.messages[0].content.includes('总控')) {
+          return { text: JSON.stringify(TWO_SUB_PLAN), usage: { total_tokens: 10 } };
+        }
+        stage3Prompt = req.messages[1].content;
+        return { text: '## 集成结论\n有回归', usage: { total_tokens: 5 } };
+      },
+    };
+    const out = await runWork({
+      task: '并行写文件',
+      root,
+      concurrency: 1, // 串行让 T2 确定在 T1 完工后执行
+      gateway: gw,
+      budget: createBudget({ maxTotalTokens: 100000 }),
+      flagship: 'F',
+      lights: ['L'],
+      spawnWorker: async (spec) => ({ ok: true, worker_id: spec.label, child_id: spec.label }),
+      waitWorker: async (wid) => {
+        if (wid === 'work-T1') {
+          writeFileSync(join(root, 'a.js'), 'export const a = 1; // ORIGINAL-A', 'utf8');
+        } else if (wid === 'work-T2') {
+          writeFileSync(join(root, 'b.js'), 'export const b = 2; // FILE-B-SNIPPET', 'utf8');
+          writeFileSync(join(root, 'a.js'), 'export const a = 999; // CLOBBERED', 'utf8');
+          writeFileSync(join(root, 'extra.js'), 'sneaky', 'utf8');
+        }
+        return { settled: true, worker: { verdict: 'passed', status: 'passed', contract: { unmet: 0 } } };
+      },
+      usageOf: async () => 10,
+      runChecks: async (contract) => {
+        const isA = contract.checks.some((c) => c.path === 'a.js');
+        return isA
+          ? { passed: false, unmet: 1, results: [{ passed: false, kind: 'regex_content', target: 'a.js', detail: '内容被改写' }] }
+          : { passed: true, unmet: 0, results: [] };
+      },
+    });
+    assert.equal(out.status, 'done-with-failures');
+    assert.ok(out.conflicts.some((c) => c.file === 'a.js'), '应检出 T1 完工后 a.js 被覆盖');
+    assert.ok(out.conflicts.some((c) => c.file === 'extra.js'), '应检出未声明的越权写入 extra.js');
+    assert.ok(stage3Prompt.includes('内容被改写'), 'Stage3 提示词应含 regressions');
+    assert.ok(stage3Prompt.includes('extra.js'), 'Stage3 提示词应含 conflicts');
+    assert.ok(stage3Prompt.includes('FILE-B-SNIPPET'), 'Stage3 提示词应含真实文件摘录');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('runWork: waitWorker 超时/异常仍统计 token 且无 killWorker 时停止重试防并发写盘', async () => {
+  const gw = fakeGateway(plan([{ title: 'A', goal: '写 a', files: ['a.js'] }]));
+  let spawns = 0;
+  const out = await runWork({
+    task: '超时保护',
+    root: '/repo',
+    gateway: gw,
+    budget: createBudget({ maxTotalTokens: 100000 }),
+    flagship: 'F',
+    lights: ['L'],
+    spawnWorker: async () => { spawns += 1; return { ok: true, worker_id: 'w1', child_id: 'c1' }; },
+    waitWorker: async () => { throw new Error('wait boom'); },
+    usageOf: async () => 25,
+  });
+  assert.equal(spawns, 1, '无 killWorker 时不得拉起第二个并发 Worker 写同一文件');
+  assert.equal(out.results.T1.tokens, 25, 'wait 失败仍应记账已消耗 token');
+  assert.equal(out.budget.used, 10 + 25 + 5);
+  assert.ok(out.warnings.some((w) => w.code === 'WORKER_NO_KILL'));
+  assert.equal(out.status, 'done-with-failures');
 });
 
 test('runWork: token 触达硬上限 → 熔断并跳过未派发子任务（保留已完成产物）', async () => {
