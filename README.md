@@ -239,12 +239,12 @@ node tests/e2e-failover.mjs   # failover：故意用死模型，验证自动切�
 | 面 | 规则 |
 |---|---|
 | 只读命令（默认放行） | `cat head tail wc ls stat file du df realpath basename dirname grep rg sort uniq cut tr diff jq sha256sum echo printf date git sleep` |
-| git | 只放只读子命令（`status/log/diff/show/ls-files/rev-parse/…`）；`-c`、`--exec-path`、`--upload-pack`、`--git-dir` 等「命令发射器」参数一律拒 |
-| 解释器（默认拒绝） | `node python pytest npm go cargo make javac java mvn gradle dotnet ruby php perl bun deno` —— 需契约写 `allowExec:true` 或宿主设 `DSH_DAG_CHECK_ALLOW_EXEC=1` 才放行 |
+| git | 只放只读子命令（`status/log/diff/show/ls-files/rev-parse/…`）；`-c`、`-C`、`--output`、`--super-prefix`、`--exec-path`、`--upload-pack`、`--git-dir` 等危险参数与短选项连写（`-c...` / `-C...`）一律拒，子命令前仅放行安全无参全局选项 |
+| 解释器（默认拒绝） | `node python pytest npm go cargo make javac java mvn gradle dotnet ruby php perl bun deno` —— 需 `dag_work` 传 `allowExec:true`、契约写 `allowExec:true` 或宿主设 `DSH_DAG_CHECK_ALLOW_EXEC=1` 才放行 |
 | 硬拒绝（任何开关都解不开） | 壳（`sh/bash/zsh/dash`）、网络（`curl/wget/nc/ssh/scp/rsync`）、包管理（`apt/pip/npm`）、破坏性与写盘（`rm/mv/cp/mkdir/touch/tee/ln/dd/mkfs/mount`）、提权（`su/sudo`） |
 | 命令注入 | argv 数组化 + `spawn(..., { shell: false })`；竖线、分号、与号、反引号、美元符、重定向符、换行只要出现在任一参数里就拒绝；`argv[0]` 不接受路径（必须走 PATH） |
 | 环境去敏 | 执行前剥掉名字含 `key/token/secret/password/credential/auth/cookie/session` 的变量，子进程看不到任何密钥 |
-| 文件边界 | 契约里的 `path` 与 `files` 拒绝绝对路径、`..` 穿越、盘符、`~` 展开；解析后用 `fs.realpath` 复核（防 symlink 逃逸）；命令的绝对路径参数必须落在本次工作目录内 |
+| 文件边界 | 契约里的 `path` 与 `files` 拒绝绝对路径、`..` 穿越、盘符、`~` 展开；解析后用 `fs.realpath` 复核（防 symlink 逃逸）；命令参数同样拒绝 `..` 穿越、`~`、盘符及越出工作目录的绝对路径（含 `--flag=/path` 与 `-f/path` 形式），且 `cmd_exitcode` 对已存在的绝对路径参数追加 `realpath` 复核 |
 | 并发写 | `updateManifest` / `writeArtifact` 按 runId 走进程内互斥队列；原子写用 `.tmp.<pid>.<uuid>` 唯一临时名再 rename |
 | 严格 JSON 契约 | `dag_work` 的 Stage1 输出必须 `trim()` 后整体是 JSON 对象——不接受代码围栏、前后废话、数组或标量（`dag_plan` 等规划路径仍保留宽容解析） |
 
@@ -256,7 +256,7 @@ node tests/e2e-failover.mjs   # failover：故意用死模型，验证自动切�
 
 - **不是通用工作流引擎**。没有条件分支、循环、人工审批节点、定时触发。它就是「有依赖关系的并发调用 + 契约校验 + 落盘」。
 - **不保证辩论结论正确**。多模型互评能压掉明显的疏漏和品牌偏好，但几个模型一起错的情况照样存在。报告里明确写着「拍板权在用户」，这是设计立场，不是免责话术。
-- **`dag_work` 的写权限互斥是声明式的**。它靠「两个子任务不许声明写同一文件」防冲突，但**拦不住** Worker 自己越界去改别的文件——所以 Stage3 还要再查一遍 `detectScopeConflicts` 并记入回归。
+- **`dag_work` 的写权限互斥是事前声明 + 事后快照审计**。Stage1 靠「两个子任务不许声明写同一文件」防冲突，Stage3 再通过开工前后磁盘快照与已达标子任务文件哈希（`snapshotRoot` + `settledHashes`）事后检测完工后被覆盖/删除及未声明文件的越权写入/删除并记入 `conflicts`；但仍无法在 OS 层实时阻止 Worker 越界写盘（真正隔离需容器或独立用户）。
 - **`dag_work` 依赖 `dsh-team-hardening`**。缺它时只有这一个工具不可用。
 - **预算单位是「估算」**。调用数闸基于预估 ×1.5，token 闸依赖网关如实返回 `usage`——网关不返回 usage 时 token 闸形同虚设。
 - **白名单防的是「模型乱指程序」，不是沙箱**。它挡不住被放行的只读命令本身读到你允许它读的文件，也挡不住 Worker 用别的手段（比如它自己生成的代码）绕过——真正的隔离要靠容器或独立用户。
