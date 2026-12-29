@@ -6,7 +6,8 @@
 
 ![tests](https://img.shields.io/badge/tests-193%20passing-brightgreen) ![node](https://img.shields.io/badge/node-%3E%3D20.0.0-blue) ![tools](https://img.shields.io/badge/tools-5-informational) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
-<!-- TODO: 放一张 DAG 流水线面板截图或 30 秒演示 GIF 在这里，这是涨 star 最重要的一格 -->
+![DAG pipeline](assets/dag-pipeline.png)
+<!-- Real DSH panel screenshot can replace this diagram later -->
 
 ## 30 秒看懂
 
